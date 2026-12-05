@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050608">
+<meta name="description" content="Zyron Music: a Y2K chrome music player. Chop choruses and split songs into vocals, drums, bass and keys, right on your phone.">
+<title>Zyron Music</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="chr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".28" stop-color="#a9b6cf"/><stop offset=".48" stop-color="#151a24"/><stop offset=".6" stop-color="#cfe6ff"/><stop offset=".8" stop-color="#fff"/><stop offset="1" stop-color="#5b6780"/></linearGradient>
+<radialGradient id="chs" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#d8e6f7"/><stop offset=".7" stop-color="#6d7a95"/><stop offset="1" stop-color="#1c212c"/></radialGradient>
+<symbol id="star" viewBox="0 0 100 100"><path fill="url(#chs)" stroke="#0a0c10" stroke-width=".8" d="M50 0C53 36 64 47 100 50 64 53 53 64 50 100 47 64 36 53 0 50 36 47 47 36 50 0Z"/></symbol>
+<symbol id="horn" viewBox="0 0 200 200"><g fill="url(#chr)" stroke="#05070a" stroke-width="1"><path d="M34 70C80 30 140 22 198 36 138 36 88 50 46 86Z"/><path d="M44 66C38 42 44 18 64 0 58 24 58 46 66 62Z"/><path d="M40 84C20 116 14 154 22 200 30 154 40 120 60 92Z"/><path d="M42 62C24 58 10 48 0 30 16 42 30 48 50 52Z"/><path d="M60 86C90 84 116 94 138 118 112 100 88 96 62 98Z"/><ellipse cx="48" cy="76" rx="16" ry="11" transform="rotate(-30 48 76)"/></g></symbol>
+<symbol id="wing" viewBox="0 0 160 60"><g fill="url(#chr)" stroke="#05070a" stroke-width=".8"><path d="M160 28C112 22 60 8 0 2 48 14 94 24 132 34Z"/><path d="M160 32C116 38 70 50 16 58 62 44 104 36 140 33Z"/><path d="M150 29C138 18 130 9 126 0 136 11 146 19 160 25Z"/><path d="M112 31C98 22 90 14 88 6 96 15 106 22 122 28Z"/></g></symbol>
+<symbol id="prev" viewBox="0 0 20 12"><path d="M10 0v12L2 6zM18 0v12L10 6z"/></symbol>
+<symbol id="next" viewBox="0 0 20 12"><path d="M2 0v12l8-6zM10 0v12l8-6z"/></symbol>
+<symbol id="down" viewBox="0 0 12 12"><path d="M1 3.5 6 8.5 11 3.5 10 2.5 6 6.5 2 2.5Z"/></symbol>
+</defs></svg>
+<div class="bg" aria-hidden="true">
+  <svg style="left:6%;top:16%;width:28px;height:28px"><use href="#star"/></svg>
+  <svg style="right:7%;top:9%;width:44px;height:44px;animation-delay:-1s"><use href="#star"/></svg>
+  <svg style="right:4%;top:58%;width:22px;height:22px;animation-delay:-2s"><use href="#star"/></svg>
+  <svg style="left:3%;top:66%;width:36px;height:36px;animation-delay:-3s"><use href="#star"/></svg>
+</div>
+<div class="scan"></div>
+
+<main class="app" id="home">
+  <header>
+    <div class="lcd f"><span>BATTERY</span><span class="cell" id="cell"><i></i><i></i><i></i><i class="off"></i></span></div>
+    <div class="title">
+      <svg class="w wl" aria-hidden="true"><use href="#wing"/></svg><svg class="w wr" aria-hidden="true"><use href="#wing"/></svg>
+      <h1 class="chromet">Zyron</h1><small>M U S I C</small>
+    </div>
+    <div class="lcd f"><b id="hr">4 AM</b><span id="night">NIGHT 1</span></div>
+  </header>
+
+  <section class="rackw" aria-label="CD rack">
+    <div class="rack" id="rack" tabindex="0" aria-label="Discs. Swipe or use arrow keys."></div>
+    <div class="ri">
+      <button class="k sm" id="rPrev" aria-label="Previous disc"><span class="f"><svg><use href="#prev"/></svg></span></button>
+      <div><h2 class="chromet" id="rName">New Disc</h2><small id="rCount">ADD YOUR MUSIC</small></div>
+      <button class="k sm" id="rNext" aria-label="Next disc"><span class="f"><svg><use href="#next"/></svg></span></button>
+    </div>
+    <div class="pills">
+      <button class="pill" id="rPlay"><span class="f"><i></i><span class="t">ADD</span></span></button>
+      <button class="pill" id="rCover" disabled><span class="f"><i></i><span class="t">COVER</span></span></button>
+      <button class="pill" id="rDel" disabled><span class="f"><i></i><span class="t">DELETE</span></span></button>
+    </div>
+  </section>
+
+  <section class="insw" aria-label="Tracklist">
+    <div class="insert">
+      <div class="isp" id="insS1">ZYRON MUSIC</div>
+      <div class="ib">
+        <h3 id="insT">Empty case</h3>
+        <div class="sub" id="insSub">TRACKLIST</div>
+        <ol id="tList"></ol>
+        <div class="bar"><span>ZYRON MUSIC ✦ V1.0<br>STORED ON THIS DEVICE</span><span class="bc"></span></div>
+      </div>
+      <div class="isp" id="insS2">ZYRON MUSIC</div>
+    </div>
+  </section>
+
+  <section class="sing" aria-label="Singles">
+    <h3 class="sec"><span class="chromet">Singles</span><small id="sCount">0 CD SINGLES</small></h3>
+    <div class="shelf" id="shelf"></div>
+  </section>
+</main>
+
+<div class="npb f" id="npb" hidden>
+  <div class="dsk" id="npD"><i class="pr gen" id="npPr"></i><i class="hb"></i></div>
+  <button class="nt" id="npGo" aria-label="Open player"><b id="npT"></b><small id="npA"></small></button>
+  <div class="nb">
+    <button class="k sm go" id="nPlay" aria-label="Play"><span class="f"><svg viewBox="0 0 12 12" class="ip"><path d="M1 0v12l11-6z"/></svg></span></button>
+    <button class="k sm" id="nNext" aria-label="Next"><span class="f"><svg><use href="#next"/></svg></span></button>
+  </div>
+</div>
+
+<section class="deckv" id="deck" aria-label="Player" aria-hidden="true">
+  <div class="dtop">
+    <button class="k sm" id="dClose" aria-label="Close player"><span class="f"><svg viewBox="0 0 12 12"><use href="#down"/></svg></span></button>
+    <span class="dlab">NOW PLAYING</span>
+    <span class="lcd f bpm"><b id="bpm">—</b><span>BPM</span></span>
+  </div>
+  <div class="dgrid">
+    <div class="dleft">
+      <div class="stagew">
+        <button class="k sm" id="dPrev" aria-label="Previous song"><span class="f"><svg><use href="#prev"/></svg></span></button>
+        <div class="stage">
+          <svg class="hn a" aria-hidden="true"><use href="#horn"/></svg>
+          <div class="dsk big" id="disc" role="button" tabindex="0" aria-label="Disc controller: tap to play or pause, spin to scrub, flick to skip">
+            <i class="pr gen" id="discPr"></i><i class="hb"></i>
+            <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><path id="rp" fill="none" d="M50 6a44 44 0 1 1 0 88a44 44 0 1 1 0-88"/><text><textPath href="#rp" id="ringT">ZYRON MUSIC ✦</textPath></text></svg>
+          </div>
+          <div class="state" id="dState" aria-hidden="true"></div>
+          <svg class="hn b" aria-hidden="true"><use href="#horn"/></svg>
+        </div>
+        <button class="k sm" id="dNext" aria-label="Next song"><span class="f"><svg><use href="#next"/></svg></span></button>
+      </div>
+      <p class="tip" id="discTip">TAP TO PLAY · SPIN TO SCRUB · FLICK TO SKIP</p>
+      <div class="now"><b id="fTrack">Insert Disc</b><span id="fArtist">pick a song</span><span class="time"><span id="tCur">0:00</span> / <span id="tDur">0:00</span></span></div>
+      <div class="mapw">
+        <div class="mhead"><span>SONG MAP</span><small id="mStat"></small></div>
+        <canvas id="map" aria-label="Song map. Tap a part to jump there, hold a part to lift it into your pocket."></canvas>
+        <p class="tip" id="mapTip">TAP A PART TO JUMP · HOLD IT TO LIFT A CHOP</p>
+        <div class="chop" id="chop" hidden>
+          <b id="chopName">Chop</b>
+          <div class="pills">
+            <button class="pill" id="cLoop" aria-pressed="false"><span class="f"><i></i><span class="t">PLAY</span></span></button>
+            <button class="pill" id="cExp"><span class="f"><i></i><span class="t">EXPORT</span></span></button>
+            <button class="pill" id="cDel"><span class="f"><i></i><span class="t">DELETE</span></span></button>
+            <button class="pill" id="cDone"><span class="f"><i></i><span class="t">DONE</span></span></button>
+          </div>
+          <small>Drag the bright edges to trim. They snap to the beat.</small>
+        </div>
+      </div>
+    </div>
+    <div class="dright">
+      <div class="block">
+        <div class="mhead"><span>LAYERS</span><small id="lStat"></small></div>
+        <div id="layers"></div>
+      </div>
+      <div class="block">
+        <div class="mhead"><span>POCKET</span><button class="mini" id="chainBtn" aria-pressed="false">CHAIN</button></div>
+        <div class="pocket" id="pocket"></div>
+        <div class="chain" id="chain" hidden>
+          <div class="chips" id="chainList"></div>
+          <div class="pills">
+            <button class="pill" id="chPlay"><span class="f"><i></i><span class="t">PLAY CHAIN</span></span></button>
+            <button class="pill" id="chExp"><span class="f"><i></i><span class="t">EXPORT</span></span></button>
+            <button class="pill" id="chClr"><span class="f"><i></i><span class="t">CLEAR</span></span></button>
+          </div>
+        </div>
+      </div>
+      <div class="block danger"><button class="mini" id="dDel" disabled>REMOVE THIS SONG</button></div>
+    </div>
+  </div>
+</section>
+
+<div class="modal" id="modal" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+    <svg class="hn a" aria-hidden="true"><use href="#horn"/></svg>
+    <div class="dbox f"><div class="dbody">
+      <div class="dhead"><h2 class="chromet" id="dlgT">Add Music</h2><button class="k sm" id="mClose" aria-label="Close"><span class="f"><svg viewBox="0 0 12 12"><path d="M2 0 6 4 10 0 12 2 8 6 12 10 10 12 6 8 2 12 0 10 4 6 0 2Z"/></svg></span></button></div>
+      <div class="pills">
+        <button class="pill" id="mAlb" aria-pressed="true"><span class="f"><i></i><span class="t">NEW DISC</span></span></button>
+        <button class="pill" id="mSing" aria-pressed="false"><span class="f"><i></i><span class="t">SINGLES</span></span></button>
+      </div>
+      <label class="nm" id="dnWrap">Disc name<input id="dn" type="text" maxlength="40" placeholder="My Disc"></label>
+      <label class="pill file"><span class="f"><i></i><span class="t">CHOOSE SONG FILES…</span></span><input type="file" id="files" multiple accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus"></label>
+      <p class="hint" id="imp">MP3, M4A, FLAC, WAV or OGG files you own. They're saved on this device and play offline.</p>
+      <div class="srcs">
+        <span>STREAMING</span>
+        <p>Apple Music, Spotify and YouTube Music are on the roadmap for playback. Chops and layers work on songs you add as files.</p>
+      </div>
+    </div></div>
+    <svg class="hn b" aria-hidden="true"><use href="#horn"/></svg>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="coverIn" accept="image/*" hidden>
+<script src="app.js"></script>
+</body>
+</html>
