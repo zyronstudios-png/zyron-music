@@ -14,7 +14,7 @@ A Y2K chrome music player that installs on your phone and works offline. Swipe t
 | **Song map** | Every song is analysed on the device: tempo, beat grid and sections (intro, verse, chorus, bridge, outro). Tap a part to jump to it. |
 | **Chops** | Hold any part of the song map to lift it into your Pocket. Edges snap to the beat. Loop it, trim it, export it as WAV. |
 | **Chains** | Line chops up (even from different songs) and play them back to back, or export the chain. |
-| **Layers** | On-device AI stem separation. Phones and 4 GB devices use the light splitter (vocals + music, Spleeter 2-stem, ~40 MB). Bigger devices can split into 6 layers (HTDemucs: vocals, drums, bass, keys, guitar, the rest). Tap a layer to mute it, hold to hear it alone. Chops keep their own layer mix. |
+| **Layers** | On-device AI stem separation. Phones and 4 GB devices use the light splitter: 4 layers (vocals, drums, bass, the rest; Spleeter 4-stem, ~80 MB downloaded once) or a quick vocals + music split (bundled, ~40 MB). Bigger devices can split into 6 layers (HTDemucs: vocals, drums, bass, keys, guitar, the rest). Tap a layer to mute it, hold to hear it alone. Chops keep their own layer mix. |
 
 Songs are added as files (MP3, M4A, FLAC, WAV, OGG). Nothing is uploaded: songs, covers, analysis, layers and chops are stored in the browser's IndexedDB on that device.
 
@@ -23,7 +23,7 @@ Songs are added as files (MP3, M4A, FLAC, WAV, OGG). Nothing is uploaded: songs,
 - Plain HTML, CSS and JavaScript. No build step, no backend.
 - `analyze.js`: Web Worker. Spectral-flux onset envelope, tempo by weighted autocorrelation, dynamic-programming beat tracking, beat-synchronous chroma and timbre, section boundaries from Serra-style structure features (delay embedding, mutual nearest neighbours, lag matrix), repetition clustering and chorus selection by repetition and energy.
 - `stems.js`: module Web Worker running [HTDemucs 6-stem](https://github.com/facebookresearch/demucs) through [ONNX Runtime Web](https://onnxruntime.ai/) (WebGPU when available, WebAssembly otherwise). Model: `StemSplitio/htdemucs-6s-onnx` (fp16 weights, about 75 MB, downloaded once and cached). Overlap-add over 7.8 s segments; stems are stored as mono 32 kHz.
-- `light.js` + `spleeter-core.js`: light splitter for phones. Spleeter 2-stem U-Nets (ONNX, fp16 weights, bundled in `vendor/spleeter/`), 4096-point STFT with hop 1024 in plain JavaScript, Wiener-style soft masks, processed in 512-frame blocks. Output matches the sherpa-onnx reference (correlation 0.98 vocals, 0.998 music on a test mix). Peak page memory about 0.75 GB for a 3.5-minute song.
+- `light.js` + `spleeter-core.js`: light splitter for phones. Spleeter U-Nets (ONNX, fp16 weights): 2-stem bundled in `vendor/spleeter/`, 4-stem from `Best-Practice/spleeter-4stems-onnx`. 4096-point STFT with hop 1024 in plain JavaScript, soft masks (power 2), 512-frame blocks with a rolling 16-bit output, so memory stays flat. The 2-stem output matches the sherpa-onnx reference (correlation 0.98 vocals, 0.998 music on a test mix). Peak page memory about 0.8 GB for a 3.5-minute song.
 - Layer playback mixes the original song with the stems so that "everything on" is the untouched original: `out = rest·mix + Σ (layer_k − rest)·stem_k`.
 - `sw.js`: offline app shell, newest version whenever online, and COOP/COEP headers so the splitter can use multiple CPU threads.
 
@@ -50,5 +50,5 @@ All three stream DRM-protected audio, so chops and layers only work on song file
 
 - ONNX Runtime Web: MIT (`vendor/ort/`)
 - Demucs / HTDemucs: MIT, Meta AI Research. ONNX export by StemSplitio.
-- Spleeter: MIT, Deezer Research. ONNX export by sherpa-onnx (Apache-2.0) (`vendor/spleeter/`).
+- Spleeter: MIT, Deezer Research. 2-stem ONNX export by sherpa-onnx (Apache-2.0) (`vendor/spleeter/`); 4-stem ONNX export by Best-Practice (Apache-2.0), downloaded at runtime.
 - Fonts: Metal Mania, Chakra Petch, Share Tech Mono (SIL Open Font License), bundled in `fonts.css`.
