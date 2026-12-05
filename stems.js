@@ -9,7 +9,6 @@ const KEEP = ['vocals', 'drums', 'bass', 'piano', 'guitar'];
 const MODEL_CACHE = 'zyron-models-v1';
 
 ort.env.wasm.wasmPaths = new URL('./vendor/ort/', import.meta.url).href;
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
 
 const post = (type, data = {}) => self.postMessage({ type, ...data });
 
@@ -19,22 +18,26 @@ async function getModel(url) {
   post('status', { text: 'Downloading the stem model (one time)…' });
   const res = await fetch(url, { mode: 'cors' });
   if (!res.ok) throw new Error('Model download failed (' + res.status + ')');
-  const total = +res.headers.get('content-length') || 0, reader = res.body.getReader(), parts = []; let got = 0;
+  const total = +res.headers.get('content-length') || 0, reader = res.body.getReader(); let parts = [], got = 0;
   for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; post('download', { got, total }); }
-  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
-  if (cache) { try { await cache.put(url, new Response(buf, { headers: { 'content-type': 'application/octet-stream' } })); } catch (e) { /* storage full: keep going without caching */ } }
-  return buf;
+  // a Blob can live on disk, so the download is not held in memory twice
+  const blob = new Blob(parts, { type: 'application/octet-stream' }); parts = null;
+  if (cache) { try { await cache.put(url, new Response(blob)); } catch (e) { /* storage full: keep going without caching */ } }
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
-async function makeSession(bytes, gpu) {
+async function makeSession(bytes, gpu, low) {
   const tries = [];
-  if (gpu && self.navigator && navigator.gpu) tries.push('webgpu');
+  if (gpu && !low && self.navigator && navigator.gpu) tries.push('webgpu');
   tries.push('wasm');
   let lastErr = null;
   for (const ep of tries) {
     try {
-      post('status', { text: ep === 'webgpu' ? 'Starting the graphics chip…' : 'Starting the processor…' });
-      const s = await ort.InferenceSession.create(bytes, { executionProviders: [ep], graphOptimizationLevel: 'all' });
+      post('status', { text: ep === 'webgpu' ? 'Starting the graphics chip…' : low ? 'Starting the processor (low-memory mode)…' : 'Starting the processor…' });
+      // low-memory mode: no memory arena or pre-planned buffers, lighter graph rewrites, one step at a time
+      const opts = low ? { executionProviders: [ep], graphOptimizationLevel: 'basic', enableCpuMemArena: false, enableMemPattern: false, executionMode: 'sequential' }
+                       : { executionProviders: [ep], graphOptimizationLevel: 'all' };
+      const s = await ort.InferenceSession.create(bytes, opts);
       if (ep === 'webgpu') { // one warm-up run proves the graphics chip can actually run this model
         const z = new ort.Tensor('float32', new Float32Array(2 * N), [1, 2, N]);
         const r = await s.run({ mix: z }); r.stems.dispose && r.stems.dispose();
@@ -46,10 +49,12 @@ async function makeSession(bytes, gpu) {
 }
 
 self.onmessage = async e => {
-  const { L, R, url, gpu } = e.data;
+  const { L, url, gpu, low } = e.data, R = e.data.R || L; // mono input: same samples on both channels
+  // one thread keeps WebAssembly memory unshared, so it can grow gradually instead of reserving a huge block
+  ort.env.wasm.numThreads = low ? 1 : (self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1);
   try {
     let bytes = await getModel(url);
-    const { s, ep } = await makeSession(bytes, gpu);
+    const { s, ep } = await makeSession(bytes, gpu, low);
     bytes = null; // the session keeps its own copy
     post('backend', { ep });
     const total = L.length, nChunks = Math.max(1, Math.ceil(total / STRIDE));

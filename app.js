@@ -31,7 +31,7 @@ let tracks = [], covers = new Map(), clips = [], sel = null, idx = 0, pos = 0, r
 let cur = null, q = [], qi = -1, mode = 'audio', ana = null, layers = allOnL();
 let selClip = null, chainOn = false, chain = [], layerErr = '', splitJob = null, coverT = null;
 const anaCache = new Map(), urls = new Map();
-const lru = (n) => { const m = new Map(); return { get(k) { if (!m.has(k)) return undefined; const v = m.get(k); m.delete(k); m.set(k, v); return v; }, set(k, v) { m.delete(k); m.set(k, v); while (m.size > n) m.delete(m.keys().next().value); }, has: k => m.has(k), delete: k => m.delete(k) }; };
+const lru = (n) => { const m = new Map(); return { get(k) { if (!m.has(k)) return undefined; const v = m.get(k); m.delete(k); m.set(k, v); return v; }, set(k, v) { m.delete(k); m.set(k, v); while (m.size > n) m.delete(m.keys().next().value); }, has: k => m.has(k), delete: k => m.delete(k), clear: () => m.clear() }; };
 const stemMem = lru(2), mixCache = lru(3), stemBufCache = lru(2);
 
 /* ---------- helpers ---------- */
@@ -426,7 +426,7 @@ function curL() { return selClip ? selClip.L : layers; }
 function renderLayers() {
   const el = $('#layers'), st = $('#lStat');
   if (!cur) { el.innerHTML = '<p class="empty-p">Play a song to see its layers.</p>'; st.textContent = ''; return; }
-  if (splitJob && same(splitJob.tid, cur.id)) { st.textContent = splitJob.ep ? (splitJob.ep === 'webgpu' ? 'USING GRAPHICS CHIP' : 'USING PROCESSOR') : ''; el.innerHTML = `<div class="split"><p id="spText"></p><div class="pbar"><i id="spBar"></i></div><small id="spEta"></small><div class="pills"><button class="pill" id="spCancel"><span class="f"><i></i><span class="t">CANCEL</span></span></button></div></div>`; $('#spCancel').onclick = cancelSplit; updateSplit(); return; }
+  if (splitJob && same(splitJob.tid, cur.id)) { st.textContent = splitJob.ep ? (splitJob.ep === 'webgpu' ? 'USING GRAPHICS CHIP' : splitJob.low ? 'LOW-MEMORY MODE' : 'USING PROCESSOR') : ''; el.innerHTML = `<div class="split"><p id="spText"></p><div class="pbar"><i id="spBar"></i></div><small id="spEta"></small><div class="pills"><button class="pill" id="spCancel"><span class="f"><i></i><span class="t">CANCEL</span></span></button></div></div>`; $('#spCancel').onclick = cancelSplit; updateSplit(); return; }
   if (!stemsReady()) {
     st.textContent = '';
     let lastCrash = false; try { lastCrash = localStorage.getItem('zy_split') === 'running'; } catch (e) {}
@@ -450,14 +450,23 @@ async function startSplit() {
   if (!cur || splitJob) return; const t = cur; layerErr = '';
   splitJob = { tid: t.id, pct: 0.01, text: 'Preparing the song…', eta: null }; renderLayers();
   let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+  const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const low = mobile || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  splitJob.low = !!low;
+  if (low) { // free the player's memory first: the splitter needs every megabyte on a phone
+    LP.stop(); if (mode === 'engine') { const tt = E.time(); E.stop(); mode = 'audio'; au.currentTime = tt; } au.pause(); spin();
+    E.mix = null; E.mixId = null; E.st = null; E.stId = null; mixCache.clear(); stemBufCache.clear(); stemMem.clear();
+  }
   try {
-    const oc = new OfflineAudioContext(2, 1, 44100), b = await oc.decodeAudioData(await t.blob.arrayBuffer());
-    const L = b.getChannelData(0).slice(), R = (b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0)).slice();
+    const oc = new OfflineAudioContext(2, 1, 44100); let b = await oc.decodeAudioData(await t.blob.arrayBuffer());
+    let L, R = null;
+    if (low && b.numberOfChannels > 1) { const a = b.getChannelData(0), c = b.getChannelData(1); L = new Float32Array(b.length); for (let i = 0; i < L.length; i++) L[i] = 0.5 * (a[i] + c[i]); }
+    else { L = b.getChannelData(0).slice(); if (!low) R = (b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0)).slice(); }
+    b = null;
     // Phones use the processor: the graphics chip can need more memory than a phone allows and take the whole app down.
     // If a graphics-chip attempt ever crashed (flag never cleared), never try it again on this device.
-    const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
     let gpuFlag = null; try { gpuFlag = localStorage.getItem('zy_gpu'); } catch (e) {}
-    const gpu = !mobile && gpuFlag !== 'trying' && gpuFlag !== 'crashed';
+    const gpu = !low && gpuFlag !== 'trying' && gpuFlag !== 'crashed';
     if (gpuFlag === 'trying') { try { localStorage.setItem('zy_gpu', 'crashed'); } catch (e) {} }
     if (gpu) { try { localStorage.setItem('zy_gpu', 'trying'); } catch (e) {} }
     try { localStorage.setItem('zy_split', 'running'); } catch (e) {}
@@ -473,7 +482,7 @@ async function startSplit() {
         else if (m.type === 'error') reject(new Error(m.text));
         updateSplit(); };
       w.onerror = e => reject(new Error(e.message || 'The splitter stopped'));
-      w.postMessage({ L, R, url: MODEL_URL, gpu }, [L.buffer, R.buffer]);
+      w.postMessage({ L, R, url: MODEL_URL, gpu, low }, R ? [L.buffer, R.buffer] : [L.buffer]);
     });
     toast('Layers ready ✦ tap one to mute it');
   } catch (e) { if (!(splitJob && splitJob.cancelled)) layerErr = 'Split failed: ' + (e.message || e); }

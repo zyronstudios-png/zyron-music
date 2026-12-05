@@ -1,6 +1,6 @@
 /* Zyron Music service worker: offline app shell, newest version when online,
    and cross-origin isolation headers so the on-device stem splitter can use several CPU threads. */
-const CACHE = 'zyron-v2';
+const CACHE = 'zyron-v3';
 const SHELL = ['./', './index.html', './styles.css', './fonts.css', './app.js', './analyze.js', './stems.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(f => fetch(f, { cache: 'reload' }).then(r => { if (r.ok) return c.put(f, r); }).catch(() => {})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('zyron-v') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
