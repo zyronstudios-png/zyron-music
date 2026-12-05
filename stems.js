@@ -5,7 +5,7 @@ import * as ort from './vendor/ort/ort.webgpu.min.mjs';
 
 const SR = 44100, N = 343980, OVER = N >> 2, STRIDE = N - OVER, OUT_SR = 32000;
 const SOURCES = ['drums', 'bass', 'other', 'vocals', 'guitar', 'piano'];
-const KEEP = ['vocals', 'drums', 'bass', 'piano', 'guitar'];
+const KEEP = ['vocals', 'drums', 'bass', 'piano', 'guitar', 'other']; // 'other' is saved as the 'rest' layer
 const MODEL_CACHE = 'zyron-models-v1';
 
 ort.env.wasm.wasmPaths = new URL('./vendor/ort/', import.meta.url).href;
@@ -101,7 +101,8 @@ self.onmessage = async e => {
       post('progress', { done: c + 1, total: nChunks, eta: Math.round(per * (nChunks - c - 1)), ep });
     }
     flush(total);
-    self.postMessage({ type: 'done', sr: OUT_SR, len: outLen, stems: out, secs: Math.round((performance.now() - t0) / 1000), ep }, KEEP.map(k => out[k].buffer));
+    out.rest = out.other; delete out.other;
+    self.postMessage({ type: 'done', sr: OUT_SR, len: outLen, stems: out, secs: Math.round((performance.now() - t0) / 1000), ep }, Object.values(out).map(a => a.buffer));
   } catch (err) {
     post('error', { text: String((err && err.message) || err) });
   }

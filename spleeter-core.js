@@ -18,7 +18,7 @@ function fft(re, im) {
 }
 
 /* x: mono Float32Array at 44.1 kHz. sessions: { name: InferenceSession } in output order.
-   highFill: 'average' (bins above 11 kHz get each layer's mean mask, Spleeter's default for 4 stems)
+   highFill: 'top' (bins above 11 kHz follow each layer's share of the 9.6-11 kHz band), 'average' (Spleeter's default)
              or a layer name that takes everything above 11 kHz.
    Returns { len, data: { name: Int16Array } } at outSr. */
 export async function separate(x, ort, sessions, { outSr = 32000, highFill = 'average' } = {}, onProgress) {
@@ -59,7 +59,8 @@ export async function separate(x, ort, sessions, { outSr = 32000, highFill = 'av
       }
       for (let n = 0; n < S; n++) {
         let fill;
-        if (highFill === 'average') { let s = 0; for (let k = 0; k < F; k++) s += m[n * NB + k]; fill = s / F; } else fill = names[n] === highFill ? 1 : 0;
+        if (highFill === 'top') { let s = 0; for (let k = F - 128; k < F; k++) s += m[n * NB + k]; fill = s / 128; } // above 11 kHz, follow each layer's share of 9.6-11 kHz (cymbals, hats, sibilance)
+        else if (highFill === 'average') { let s = 0; for (let k = 0; k < F; k++) s += m[n * NB + k]; fill = s / F; } else fill = names[n] === highFill ? 1 : 0;
         for (let k = F; k < NB; k++) m[n * NB + k] = fill;
       }
       for (let n = 0; n < S; n++) {

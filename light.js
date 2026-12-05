@@ -30,8 +30,8 @@ self.onmessage = async e => {
     }
     post('backend', { ep: 'light' });
     const t0 = performance.now();
-    const r = await separate(x, ort, sessions, { outSr: 32000, highFill: kind === 'quad' ? 'average' : 'music' },
+    const r = await separate(x, ort, sessions, { outSr: 44100, highFill: 'top' },
       (d, n) => { const el = (performance.now() - t0) / 1000; post('progress', { done: d, total: n, eta: Math.round(el / d * (n - d)), ep: 'light' }); });
-    self.postMessage({ type: 'done', sr: 32000, len: r.len, stems: r.data, kind, secs: Math.round((performance.now() - t0) / 1000), ep: 'light' }, Object.values(r.data).map(a => a.buffer));
+    self.postMessage({ type: 'done', sr: 44100, len: r.len, stems: r.data, kind, secs: Math.round((performance.now() - t0) / 1000), ep: 'light' }, Object.values(r.data).map(a => a.buffer));
   } catch (err) { post('error', { text: String((err && err.message) || err) }); }
 };

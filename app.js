@@ -88,8 +88,14 @@ const E = {
   setGains(L) { this.L = L; const g = gainsFor(this.st, L), now = this.ac().currentTime; for (const n of this.nodes) n.gn.gain.setTargetAtTime(g[n.k], now, 0.015); }
 };
 // layer trick: out = rest*mix + sum((stem_k - rest) * stem_k). All on = the original mix, untouched.
-function gainsFor(st, L) { const g = { mix: 1 }; if (!st) return g; const r = st.guitar ? (L.rest ?? 1) : 1; // light layers add up to the song; the 6-layer set leaves 'the rest' as the remainder
-  g.mix = r; Object.keys(st).forEach(k => g[k] = (L[k] ?? 1) - r); return g; }
+// With everything on, play the untouched original. With anything muted, play only the layers that are on:
+// subtracting mono layers from the stereo original would leave stereo leftovers (reverb, panned parts) behind.
+function gainsFor(st, L) {
+  const g = { mix: 1 }; if (!st) return g;
+  const keys = Object.keys(st), complete = !st.guitar || !!st.rest; // older 6-layer splits had no 'rest' layer
+  if (complete) { const on = allOn(L); g.mix = on ? 1 : 0; keys.forEach(k => g[k] = on ? 0 : (L[k] ?? 1)); return g; }
+  const r = L.rest ?? 1; g.mix = r; keys.forEach(k => g[k] = (L[k] ?? 1) - r); return g;
+}
 async function bufFor(t) { let b = mixCache.get(t.id); if (b) return b; b = await E.ac().decodeAudioData(await t.blob.arrayBuffer()); mixCache.set(t.id, b); return b; }
 async function stemRec(tid) { let r = stemMem.get(tid); if (r) return r; r = await getR('s', tid); if (r) { stemMem.set(tid, r); stemKind.set(tid, kindOf(r)); } return r || null; }
 async function stemsFor(tid) {
