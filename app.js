@@ -429,7 +429,9 @@ function renderLayers() {
   if (splitJob && same(splitJob.tid, cur.id)) { st.textContent = splitJob.ep ? (splitJob.ep === 'webgpu' ? 'USING GRAPHICS CHIP' : 'USING PROCESSOR') : ''; el.innerHTML = `<div class="split"><p id="spText"></p><div class="pbar"><i id="spBar"></i></div><small id="spEta"></small><div class="pills"><button class="pill" id="spCancel"><span class="f"><i></i><span class="t">CANCEL</span></span></button></div></div>`; $('#spCancel').onclick = cancelSplit; updateSplit(); return; }
   if (!stemsReady()) {
     st.textContent = '';
-    el.innerHTML = `<div class="split"><p>Split this song into vocals, drums, bass, keys, guitar and the rest.</p><small>Runs on this device. Nothing is uploaded. The first split downloads a ~75 MB model, then each song takes a few minutes. Keep Zyron open while it works.</small>${splitJob ? '<small>Another song is splitting right now.</small>' : ''}${layerErr ? `<small style="color:#ff8a96">${esc(layerErr)}</small>` : ''}<div class="pills"><button class="pill" id="spGo"${splitJob ? ' disabled' : ''}><span class="f"><i></i><span class="t">SPLIT INTO LAYERS</span></span></button></div></div>`;
+    let lastCrash = false; try { lastCrash = localStorage.getItem('zy_split') === 'running'; } catch (e) {}
+    const crashNote = lastCrash && !splitJob ? '<small style="color:#ffd27a">The last split stopped before it finished, maybe the app closed or the phone ran out of memory. Close other apps and try again.</small>' : '';
+    el.innerHTML = `<div class="split"><p>Split this song into vocals, drums, bass, keys, guitar and the rest.</p>${crashNote}<small>Runs on this device. Nothing is uploaded. The first split downloads a ~75 MB model, then each song takes a few minutes. Keep Zyron open while it works.</small>${splitJob ? '<small>Another song is splitting right now.</small>' : ''}${layerErr ? `<small style="color:#ff8a96">${esc(layerErr)}</small>` : ''}<div class="pills"><button class="pill" id="spGo"${splitJob ? ' disabled' : ''}><span class="f"><i></i><span class="t">SPLIT INTO LAYERS</span></span></button></div></div>`;
     const b = $('#spGo'); if (b) b.onclick = startSplit; return;
   }
   const L = curL(), solo = LKEYS.filter(k => L[k] === 1).length === 1;
@@ -451,23 +453,31 @@ async function startSplit() {
   try {
     const oc = new OfflineAudioContext(2, 1, 44100), b = await oc.decodeAudioData(await t.blob.arrayBuffer());
     const L = b.getChannelData(0).slice(), R = (b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0)).slice();
+    // Phones use the processor: the graphics chip can need more memory than a phone allows and take the whole app down.
+    // If a graphics-chip attempt ever crashed (flag never cleared), never try it again on this device.
+    const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    let gpuFlag = null; try { gpuFlag = localStorage.getItem('zy_gpu'); } catch (e) {}
+    const gpu = !mobile && gpuFlag !== 'trying' && gpuFlag !== 'crashed';
+    if (gpuFlag === 'trying') { try { localStorage.setItem('zy_gpu', 'crashed'); } catch (e) {} }
+    if (gpu) { try { localStorage.setItem('zy_gpu', 'trying'); } catch (e) {} }
+    try { localStorage.setItem('zy_split', 'running'); } catch (e) {}
     const w = new Worker('stems.js', { type: 'module' }); splitJob.worker = w;
     await new Promise((resolve, reject) => {
       splitJob.reject = reject;
       w.onmessage = async e => { const m = e.data;
         if (m.type === 'status') splitJob.text = m.text;
         else if (m.type === 'download') { splitJob.text = `Downloading the stem model (one time) · ${mb(m.got)}${m.total ? ' of ' + mb(m.total) : ''}`; splitJob.pct = m.total ? 0.02 + 0.13 * m.got / m.total : 0.05; }
-        else if (m.type === 'backend') { splitJob.ep = m.ep; if (same(t.id, cur && cur.id)) renderLayers(); }
+        else if (m.type === 'backend') { splitJob.ep = m.ep; if (m.ep === 'webgpu') { try { localStorage.setItem('zy_gpu', 'ok'); } catch (e) {} } else if (gpu) { try { localStorage.setItem('zy_gpu', 'crashed'); } catch (e) {} } if (same(t.id, cur && cur.id)) renderLayers(); }
         else if (m.type === 'progress') { splitJob.pct = 0.15 + 0.85 * m.done / m.total; splitJob.text = `Splitting · part ${m.done} of ${m.total}`; splitJob.eta = m.eta; }
         else if (m.type === 'done') { const rec = { id: t.id, sr: m.sr, len: m.len, data: m.stems, secs: m.secs, ep: m.ep }; await putR('s', rec); stemMem.set(t.id, rec); hasStemsFor.add(t.id); resolve(); }
         else if (m.type === 'error') reject(new Error(m.text));
         updateSplit(); };
       w.onerror = e => reject(new Error(e.message || 'The splitter stopped'));
-      w.postMessage({ L, R, url: MODEL_URL }, [L.buffer, R.buffer]);
+      w.postMessage({ L, R, url: MODEL_URL, gpu }, [L.buffer, R.buffer]);
     });
     toast('Layers ready ✦ tap one to mute it');
   } catch (e) { if (!(splitJob && splitJob.cancelled)) layerErr = 'Split failed: ' + (e.message || e); }
-  finally { try { splitJob && splitJob.worker && splitJob.worker.terminate(); } catch (e) {} try { wake && wake.release(); } catch (e) {} splitJob = null; renderLayers(); renderInsert(); }
+  finally { try { localStorage.removeItem('zy_split'); } catch (e) {} try { splitJob && splitJob.worker && splitJob.worker.terminate(); } catch (e) {} try { wake && wake.release(); } catch (e) {} splitJob = null; renderLayers(); renderInsert(); }
 }
 function cancelSplit() { if (!splitJob) return; splitJob.cancelled = true; try { splitJob.worker && splitJob.worker.terminate(); } catch (e) {} splitJob.reject && splitJob.reject(new Error('cancelled')); }
 

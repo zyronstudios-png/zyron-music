@@ -26,9 +26,9 @@ async function getModel(url) {
   return buf;
 }
 
-async function makeSession(bytes) {
+async function makeSession(bytes, gpu) {
   const tries = [];
-  if (self.navigator && navigator.gpu) tries.push('webgpu');
+  if (gpu && self.navigator && navigator.gpu) tries.push('webgpu');
   tries.push('wasm');
   let lastErr = null;
   for (const ep of tries) {
@@ -46,10 +46,11 @@ async function makeSession(bytes) {
 }
 
 self.onmessage = async e => {
-  const { L, R, url } = e.data;
+  const { L, R, url, gpu } = e.data;
   try {
-    const bytes = await getModel(url);
-    const { s, ep } = await makeSession(bytes);
+    let bytes = await getModel(url);
+    const { s, ep } = await makeSession(bytes, gpu);
+    bytes = null; // the session keeps its own copy
     post('backend', { ep });
     const total = L.length, nChunks = Math.max(1, Math.ceil(total / STRIDE));
     const win = new Float32Array(N); for (let i = 0; i < OVER; i++) { win[i] = i / OVER; win[N - 1 - i] = i / OVER; } for (let i = OVER; i < N - OVER; i++) win[i] = 1;
