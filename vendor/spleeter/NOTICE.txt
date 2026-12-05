@@ -1,0 +1,3 @@
+Spleeter 2-stem models (vocals, accompaniment) by Deezer Research, MIT License: https://github.com/deezer/spleeter
+ONNX export (fp16 weights) from the sherpa-onnx project, Apache-2.0: https://github.com/k2-fsa/sherpa-onnx (release "source-separation-models").
+Files renamed: vocals.fp16.onnx -> vocals.onnx, accompaniment.fp16.onnx -> music.onnx. Contents unmodified.

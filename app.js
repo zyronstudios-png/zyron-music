@@ -8,11 +8,14 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mb = n => (n / 1048576).toFixed(0) + ' MB';
 const MODEL_URL = new URLSearchParams(location.search).get('model') || 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx';
 const STEMS = ['vocals', 'drums', 'bass', 'piano', 'guitar'];
-const LKEYS = [...STEMS, 'rest'];
-const LNAME = { vocals: 'VOCALS', drums: 'DRUMS', bass: 'BASS', piano: 'KEYS', guitar: 'GUITAR', rest: 'THE REST' };
-const LSUB = { vocals: 'voices', drums: 'beat', bass: 'low end', piano: 'piano', guitar: 'strings', rest: 'synths & more' };
-const allOnL = () => ({ vocals: 1, drums: 1, bass: 1, piano: 1, guitar: 1, rest: 1 });
-const allOn = L => LKEYS.every(k => L[k] === 1);
+const LKEYS = [...STEMS, 'rest'], ALLK = [...LKEYS, 'music'];
+const LNAME = { vocals: 'VOCALS', drums: 'DRUMS', bass: 'BASS', piano: 'KEYS', guitar: 'GUITAR', rest: 'THE REST', music: 'MUSIC' };
+const LSUB = { vocals: 'voices', drums: 'beat', bass: 'low end', piano: 'piano', guitar: 'strings', rest: 'synths & more', music: 'everything else' };
+const allOnL = () => ({ vocals: 1, drums: 1, bass: 1, piano: 1, guitar: 1, rest: 1, music: 1 });
+const allOn = L => ALLK.every(k => (L[k] ?? 1) === 1);
+const isLow = () => !!((navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.deviceMemory && navigator.deviceMemory <= 4));
+const stemKind = new Map(); // track id -> 'light' (vocals + music) | 'full' (6 layers)
+const visKeys = () => cur && stemKind.get(cur.id) === 'light' ? ['vocals', 'music'] : LKEYS;
 let toastT = null;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
@@ -68,7 +71,7 @@ const E = {
   start(off, L) {
     this.kill(); const ctx = this.ac(); this.L = L; const g = gainsFor(this.st, L), when = ctx.currentTime + 0.04;
     const add = (buf, k) => { if (!buf) return; const s = ctx.createBufferSource(); s.buffer = buf; const gn = ctx.createGain(); gn.gain.value = g[k]; s.connect(gn); gn.connect(this.master); s.start(when, clamp(off, 0, buf.duration - 0.01)); this.nodes.push({ s, gn, k }); };
-    add(this.mix, 'mix'); if (this.st) STEMS.forEach(k => add(this.st[k], k));
+    add(this.mix, 'mix'); if (this.st) Object.keys(this.st).forEach(k => add(this.st[k], k));
     this.t0 = when; this.off = off; this.playing = true;
     const first = this.nodes[0]; if (first) first.s.onended = () => { if (this.playing && this.nodes[0] === first) { this.playing = false; this.off = 0; this.onEnd && this.onEnd(); } };
   },
@@ -81,13 +84,13 @@ const E = {
   setGains(L) { this.L = L; const g = gainsFor(this.st, L), now = this.ac().currentTime; for (const n of this.nodes) n.gn.gain.setTargetAtTime(g[n.k], now, 0.015); }
 };
 // layer trick: out = rest*mix + sum((stem_k - rest) * stem_k). All on = the original mix, untouched.
-function gainsFor(st, L) { const g = { mix: 1 }; if (!st) return g; const r = L.rest; g.mix = r; STEMS.forEach(k => g[k] = (L[k] ?? 1) - r); return g; }
+function gainsFor(st, L) { const g = { mix: 1 }; if (!st) return g; const r = st.music ? 1 : (L.rest ?? 1); g.mix = r; Object.keys(st).forEach(k => g[k] = (L[k] ?? 1) - r); return g; }
 async function bufFor(t) { let b = mixCache.get(t.id); if (b) return b; b = await E.ac().decodeAudioData(await t.blob.arrayBuffer()); mixCache.set(t.id, b); return b; }
-async function stemRec(tid) { let r = stemMem.get(tid); if (r) return r; r = await getR('s', tid); if (r) stemMem.set(tid, r); return r || null; }
+async function stemRec(tid) { let r = stemMem.get(tid); if (r) return r; r = await getR('s', tid); if (r) { stemMem.set(tid, r); stemKind.set(tid, r.data && r.data.music ? 'light' : 'full'); } return r || null; }
 async function stemsFor(tid) {
   let o = stemBufCache.get(tid); if (o) return o; const rec = await stemRec(tid); if (!rec) return null;
   const ctx = E.ac(); o = {};
-  for (const k of STEMS) { const d = rec.data[k], b = ctx.createBuffer(1, rec.len, rec.sr), ch = b.getChannelData(0); for (let i = 0; i < rec.len; i++) ch[i] = d[i] / 32768; o[k] = b; }
+  for (const k of Object.keys(rec.data)) { const d = rec.data[k], b = ctx.createBuffer(1, rec.len, rec.sr), ch = b.getChannelData(0); for (let i = 0; i < rec.len; i++) ch[i] = d[i] / 32768; o[k] = b; }
   stemBufCache.set(tid, o); return o;
 }
 // looper: plays one chop on repeat, or a chain of chops, with tiny fades at every cut
@@ -106,7 +109,7 @@ const LP = {
       const add = (buf, k) => { if (!buf) return; const s = ctx.createBufferSource(); s.buffer = buf; const env = ctx.createGain(), lg = ctx.createGain();
         env.gain.setValueAtTime(0, w); env.gain.linearRampToValueAtTime(1, w + 0.006); env.gain.setValueAtTime(1, w + d - 0.008); env.gain.linearRampToValueAtTime(0, w + d);
         lg.gain.value = g[k]; s.connect(env); env.connect(lg); lg.connect(E.master); s.start(w, a, d + 0.01); this.nodes.push({ s, env, lg, k, it, end: w + d }); };
-      add(it.mix, 'mix'); if (it.st) STEMS.forEach(k => add(it.st[k], k));
+      add(it.mix, 'mix'); if (it.st) Object.keys(it.st).forEach(k => add(it.st[k], k));
       this.segs.push({ it, t0: w, d }); this.when += d;
     }
   },
@@ -409,7 +412,7 @@ async function exportList(list, name) {
       const add = (buf, k) => { if (!buf || Math.abs(g[k]) < 1e-4) return; const s = oc.createBufferSource(); s.buffer = buf; const env = oc.createGain();
         env.gain.setValueAtTime(0, w); env.gain.linearRampToValueAtTime(g[k], w + 0.006); env.gain.setValueAtTime(g[k], w + d - 0.008); env.gain.linearRampToValueAtTime(0, w + d);
         s.connect(env); env.connect(oc.destination); s.start(w, a, d + 0.01); };
-      add(it.mix, 'mix'); if (it.st) STEMS.forEach(k => add(it.st[k], k)); w += d; }
+      add(it.mix, 'mix'); if (it.st) Object.keys(it.st).forEach(k => add(it.st[k], k)); w += d; }
     const buf = await oc.startRendering(), wav = toWav(buf);
     const fname = name.replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 60) || 'Zyron chop';
     const file = new File([wav], fname + '.wav', { type: 'audio/wav' });
@@ -426,33 +429,38 @@ function curL() { return selClip ? selClip.L : layers; }
 function renderLayers() {
   const el = $('#layers'), st = $('#lStat');
   if (!cur) { el.innerHTML = '<p class="empty-p">Play a song to see its layers.</p>'; st.textContent = ''; return; }
-  if (splitJob && same(splitJob.tid, cur.id)) { st.textContent = splitJob.ep ? (splitJob.ep === 'webgpu' ? 'USING GRAPHICS CHIP' : splitJob.low ? 'LOW-MEMORY MODE' : 'USING PROCESSOR') : ''; el.innerHTML = `<div class="split"><p id="spText"></p><div class="pbar"><i id="spBar"></i></div><small id="spEta"></small><div class="pills"><button class="pill" id="spCancel"><span class="f"><i></i><span class="t">CANCEL</span></span></button></div></div>`; $('#spCancel').onclick = cancelSplit; updateSplit(); return; }
+  if (splitJob && same(splitJob.tid, cur.id)) { st.textContent = splitJob.kind === 'light' ? 'LIGHT SPLITTER' : splitJob.ep ? (splitJob.ep === 'webgpu' ? 'USING GRAPHICS CHIP' : splitJob.low ? 'LOW-MEMORY MODE' : 'USING PROCESSOR') : ''; el.innerHTML = `<div class="split"><p id="spText"></p><div class="pbar"><i id="spBar"></i></div><small id="spEta"></small><div class="pills"><button class="pill" id="spCancel"><span class="f"><i></i><span class="t">CANCEL</span></span></button></div></div>`; $('#spCancel').onclick = cancelSplit; updateSplit(); return; }
   if (!stemsReady()) {
     st.textContent = '';
     let lastCrash = false; try { lastCrash = localStorage.getItem('zy_split') === 'running'; } catch (e) {}
-    const crashNote = lastCrash && !splitJob ? '<small style="color:#ffd27a">The last split stopped before it finished, maybe the app closed or the phone ran out of memory. Close other apps and try again.</small>' : '';
-    el.innerHTML = `<div class="split"><p>Split this song into vocals, drums, bass, keys, guitar and the rest.</p>${crashNote}<small>Runs on this device. Nothing is uploaded. The first split downloads a ~75 MB model, then each song takes a few minutes. Keep Zyron open while it works.</small>${splitJob ? '<small>Another song is splitting right now.</small>' : ''}${layerErr ? `<small style="color:#ff8a96">${esc(layerErr)}</small>` : ''}<div class="pills"><button class="pill" id="spGo"${splitJob ? ' disabled' : ''}><span class="f"><i></i><span class="t">SPLIT INTO LAYERS</span></span></button></div></div>`;
-    const b = $('#spGo'); if (b) b.onclick = startSplit; return;
+    const crashNote = lastCrash && !splitJob ? '<small style="color:#ffd27a">The last split stopped before it finished: the app closed or the phone ran out of memory.</small>' : '';
+    const low = isLow(), dis = splitJob ? ' disabled' : '', busy = splitJob ? '<small>Another song is splitting right now.</small>' : '', err = layerErr ? `<small style="color:#ff8a96">${esc(layerErr)}</small>` : '';
+    const lightBtn = `<button class="pill" data-split="light"${dis}><span class="f"><i></i><span class="t">SPLIT: VOCALS + MUSIC</span></span></button>`;
+    const fullBtn = `<button class="pill" data-split="full"${dis}><span class="f"><i></i><span class="t">SPLIT INTO 6 LAYERS</span></span></button>`;
+    el.innerHTML = low
+      ? `<div class="split"><p>Split this song into vocals and music: mute the singer, or hear the voice alone.</p><small>Made for phones: a minute or two per song, runs on this device, nothing is uploaded.</small>${crashNote}${busy}${err}<div class="pills">${lightBtn}</div><button class="mini" data-split="full"${dis}>TRY ALL 6 LAYERS (NEEDS MORE THAN 4 GB)</button></div>`
+      : `<div class="split"><p>Split this song into vocals, drums, bass, keys, guitar and the rest.</p><small>Runs on this device, nothing is uploaded. The first split downloads a ~140 MB model, then each song takes a few minutes. Keep Zyron open while it works.</small>${crashNote}${busy}${err}<div class="pills">${fullBtn}</div><button class="mini" data-split="light"${dis}>QUICK SPLIT: VOCALS + MUSIC</button></div>`;
+    el.querySelectorAll('[data-split]').forEach(b => b.onclick = () => startSplit(b.dataset.split)); return;
   }
-  const L = curL(), solo = LKEYS.filter(k => L[k] === 1).length === 1;
+  const L = curL(), keys = visKeys(), solo = keys.filter(k => L[k] === 1).length === 1;
   st.textContent = selClip ? 'EDITING THIS CHOP' : 'SPLIT ON THIS DEVICE';
-  el.innerHTML = `<div class="lys">${LKEYS.map(k => `<button class="ly${L[k] ? (solo ? ' solo' : '') : ' off'}" data-k="${k}" aria-pressed="${L[k] === 1}"><i></i><b>${LNAME[k]}</b><small>${LSUB[k]}</small></button>`).join('')}<p class="lhint">Tap to mute · hold to hear it alone · hold again for everything</p></div>`;
+  el.innerHTML = `<div class="lys">${keys.map(k => `<button class="ly${L[k] ? (solo ? ' solo' : '') : ' off'}" data-k="${k}" aria-pressed="${L[k] === 1}"><i></i><b>${LNAME[k]}</b><small>${LSUB[k]}</small></button>`).join('')}<p class="lhint">Tap to mute · hold to hear it alone · hold again for everything</p></div>`;
 }
 let lg = null;
 $('#layers').addEventListener('pointerdown', e => { const b = e.target.closest('.ly'); if (!b) return; lg = { k: b.dataset.k, held: false, t: setTimeout(() => { lg.held = true; solo(lg.k); try { navigator.vibrate && navigator.vibrate(12); } catch (_) {} }, 420) }; });
 $('#layers').addEventListener('pointerup', e => { if (!lg) return; clearTimeout(lg.t); const g = lg; lg = null; if (!g.held) { const L = curL(); L[g.k] = L[g.k] ? 0 : 1; applyLayers(); } });
 $('#layers').addEventListener('pointercancel', () => { if (lg) clearTimeout(lg.t); lg = null; });
 $('#layers').addEventListener('contextmenu', e => e.preventDefault());
-function solo(k) { const L = curL(); const isSolo = L[k] === 1 && LKEYS.every(z => z === k || L[z] === 0); LKEYS.forEach(z => L[z] = isSolo ? 1 : (z === k ? 1 : 0)); applyLayers(); }
+function solo(k) { const L = curL(), keys = visKeys(); const isSolo = L[k] === 1 && keys.every(z => z === k || L[z] === 0); keys.forEach(z => L[z] = isSolo ? 1 : (z === k ? 1 : 0)); applyLayers(); }
 async function loadStems(t) { const r = await stemRec(t.id); if (r) hasStemsFor.add(t.id); if (t === cur) renderLayers(); renderInsert(); }
 function updateSplit() { if (!splitJob) return; const tx = $('#spText'), bar = $('#spBar'), eta = $('#spEta'); if (!tx) return; tx.textContent = splitJob.text; bar.style.width = Math.round(splitJob.pct * 100) + '%'; eta.textContent = splitJob.eta != null ? `About ${splitJob.eta > 90 ? Math.round(splitJob.eta / 60) + ' min' : splitJob.eta + ' s'} left · keep Zyron open` : 'Keep Zyron open while it works'; }
-async function startSplit() {
-  if (!cur || splitJob) return; const t = cur; layerErr = '';
+async function startSplit(kind) {
+  if (!cur || splitJob) return; const t = cur; layerErr = ''; kind = kind === 'full' ? 'full' : 'light';
   splitJob = { tid: t.id, pct: 0.01, text: 'Preparing the song…', eta: null }; renderLayers();
   let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
   const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  const low = mobile || (navigator.deviceMemory && navigator.deviceMemory <= 4);
-  splitJob.low = !!low;
+  const low = kind === 'light' || mobile || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  splitJob.low = !!low; splitJob.kind = kind;
   if (low) { // free the player's memory first: the splitter needs every megabyte on a phone
     LP.stop(); if (mode === 'engine') { const tt = E.time(); E.stop(); mode = 'audio'; au.currentTime = tt; } au.pause(); spin();
     E.mix = null; E.mixId = null; E.st = null; E.stId = null; mixCache.clear(); stemBufCache.clear(); stemMem.clear();
@@ -470,7 +478,7 @@ async function startSplit() {
     if (gpuFlag === 'trying') { try { localStorage.setItem('zy_gpu', 'crashed'); } catch (e) {} }
     if (gpu) { try { localStorage.setItem('zy_gpu', 'trying'); } catch (e) {} }
     try { localStorage.setItem('zy_split', 'running'); } catch (e) {}
-    const w = new Worker('stems.js', { type: 'module' }); splitJob.worker = w;
+    const w = new Worker(kind === 'light' ? 'light.js' : 'stems.js', { type: 'module' }); splitJob.worker = w;
     await new Promise((resolve, reject) => {
       splitJob.reject = reject;
       w.onmessage = async e => { const m = e.data;
@@ -478,13 +486,13 @@ async function startSplit() {
         else if (m.type === 'download') { splitJob.text = `Downloading the stem model (one time) · ${mb(m.got)}${m.total ? ' of ' + mb(m.total) : ''}`; splitJob.pct = m.total ? 0.02 + 0.13 * m.got / m.total : 0.05; }
         else if (m.type === 'backend') { splitJob.ep = m.ep; if (m.ep === 'webgpu') { try { localStorage.setItem('zy_gpu', 'ok'); } catch (e) {} } else if (gpu) { try { localStorage.setItem('zy_gpu', 'crashed'); } catch (e) {} } if (same(t.id, cur && cur.id)) renderLayers(); }
         else if (m.type === 'progress') { splitJob.pct = 0.15 + 0.85 * m.done / m.total; splitJob.text = `Splitting · part ${m.done} of ${m.total}`; splitJob.eta = m.eta; }
-        else if (m.type === 'done') { const rec = { id: t.id, sr: m.sr, len: m.len, data: m.stems, secs: m.secs, ep: m.ep }; await putR('s', rec); stemMem.set(t.id, rec); hasStemsFor.add(t.id); resolve(); }
+        else if (m.type === 'done') { const rec = { id: t.id, sr: m.sr, len: m.len, data: m.stems, secs: m.secs, ep: m.ep, kind: m.kind || 'full' }; await putR('s', rec); stemMem.set(t.id, rec); stemKind.set(t.id, rec.kind); hasStemsFor.add(t.id); resolve(); }
         else if (m.type === 'error') reject(new Error(m.text));
         updateSplit(); };
       w.onerror = e => reject(new Error(e.message || 'The splitter stopped'));
       w.postMessage({ L, R, url: MODEL_URL, gpu, low }, R ? [L.buffer, R.buffer] : [L.buffer]);
     });
-    toast('Layers ready ✦ tap one to mute it');
+    toast(kind === 'light' ? 'Vocals and music ready ✦ tap one to mute it' : 'Layers ready ✦ tap one to mute it');
   } catch (e) { if (!(splitJob && splitJob.cancelled)) layerErr = 'Split failed: ' + (e.message || e); }
   finally { try { localStorage.removeItem('zy_split'); } catch (e) {} try { splitJob && splitJob.worker && splitJob.worker.terminate(); } catch (e) {} try { wake && wake.release(); } catch (e) {} splitJob = null; renderLayers(); renderInsert(); }
 }
